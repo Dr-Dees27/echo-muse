@@ -7,7 +7,6 @@ import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -53,21 +52,9 @@ internal class AudioCaptureLoop(
 ) {
     private var audioLoopJob: Job? = null
 
-    fun restartAudioLoop() {
-        val prev = audioLoopJob
-        audioLoopJob = null
-        ensureAudioLoop(waitForPrevious = prev)
-    }
-
-    fun ensureAudioLoop(waitForPrevious: Job? = null) {
+    fun ensureAudioLoop() {
         if (audioLoopJob?.isActive == true) return
         audioLoopJob = scope.launch {
-            if (waitForPrevious != null) {
-                try {
-                    waitForPrevious.cancelAndJoin()
-                } catch (_: Exception) {
-                }
-            }
             while (isActive) {
                 if (!_state.value.hasMicPermission) {
                     _state.update { it.copy(wakeListeningActive = false) }
@@ -77,14 +64,14 @@ internal class AudioCaptureLoop(
                 var record: AndroidMic24kCapture? = null
                 var detector: WakeWordDetector? = null
                 try {
-                    val sensitivity = _state.value.wakeSensitivity
-                    detector = WakeWordDetector(sensitivity)
+                    detector = WakeWordDetector()
                     record = AndroidMic24kCapture()
 
                     val frameShorts = ShortArray(RealtimeVoiceCall.FRAME_SAMPLES)
                     var silentSamples = 0
                     val muteSamples = RealtimeVoiceCall.SAMPLE_RATE * 600 / 1000
-                    var detectorGeneration = wakeCalls.generation
+                    var detectorGeneration = -1L
+                    var measurement: WakeMeasurement? = null
 
                     while (isActive && _state.value.hasMicPermission) {
                         val generation = wakeCalls.generation
@@ -105,14 +92,17 @@ internal class AudioCaptureLoop(
                             }
                         }
 
-                        if (detectorGeneration != generation) {
-                            detector.reset()
+                        val curState = _state.value
+                        if (generation != wakeCalls.generation) continue
+                        val request = curState.wakeTest?.takeIf { it.running }
+                        if (detectorGeneration != generation || measurement?.request !== request) {
+                            detector.resetWithThreshold((request?.threshold ?: curState.wakeThreshold) / 100f)
                             detectorGeneration = generation
+                            measurement = request?.let { WakeMeasurement(it) }
                         }
 
-                        val inCooldown = nowElapsed < _state.value.postHangupGuardUntilElapsedMs
-                        val curState = _state.value
-                        val shouldDetect = !callActive && canListen() &&
+                        val inCooldown = nowElapsed < curState.postHangupGuardUntilElapsedMs
+                        val shouldDetect = !curState.wakeTuning && !callActive && canListen() &&
                             !inCooldown &&
                             curState.wakeWordEnabled &&
                             curState.suspendedVmId == null &&
@@ -121,11 +111,24 @@ internal class AudioCaptureLoop(
                             !hwMuted
 
                         var woke = false
-                        if (shouldDetect) {
+                        if (shouldDetect || measurement != null) {
                             val readTotal = pcmBytes.size / 2
                             ByteBuffer.wrap(pcmBytes).order(ByteOrder.LITTLE_ENDIAN)
                                 .asShortBuffer().get(frameShorts, 0, readTotal)
-                            woke = detector.feed24k(frameShorts, readTotal)
+                            val hit = detector.feed24k(frameShorts, readTotal)
+                            val test = measurement
+                            if (test != null) {
+                                val result = when {
+                                    hwMuted || callActive -> test.request.copy(running = false, failed = true)
+                                    test.append(detector.takePeakWindowMean(), hit) -> test.result(detector.takePeakScore())
+                                    else -> null
+                                }
+                                if (result != null) {
+                                    _state.update { it.finishWakeTest(test.request, result) }
+                                }
+                            } else {
+                                woke = hit
+                            }
                         }
 
                         val cur = _state.value
@@ -149,7 +152,13 @@ internal class AudioCaptureLoop(
                     throw e
                 } catch (e: Exception) {
                     Log.w("EchoMuse", "Audio capture loop restarting after error: ${e.message}")
-                    _state.update { it.copy(wakeListeningActive = false) }
+                    _state.update { state ->
+                        val test = state.wakeTest
+                        state.copy(
+                            wakeListeningActive = false,
+                            wakeTest = if (test?.running == true) test.copy(running = false, failed = true) else test,
+                        )
+                    }
                     delay(1500L)
                 } finally {
                     try {

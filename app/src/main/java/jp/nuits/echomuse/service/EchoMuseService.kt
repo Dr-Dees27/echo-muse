@@ -76,7 +76,6 @@ import jp.nuits.muse.protocol.sendEndCall
 import jp.nuits.muse.rtc.RealtimeVideoCall
 import jp.nuits.muse.video.AndroidH264SurfaceDecoder
 import jp.nuits.muse.wakeword.PreRollFrameBuffer
-import jp.nuits.muse.wakeword.WakeSensitivity
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.Closeable
@@ -271,6 +270,9 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         synchronized(this) {
             if (appContext == null) {
                 appContext = ctx
+                val threshold = ctx.getSharedPreferences("wake", Context.MODE_PRIVATE)
+                    .getInt("threshold", WakeTest.DEFAULT)
+                _state.update { it.copy(wakeThreshold = threshold) }
                 val dir = File(ctx.filesDir, "musegadget")
                 storeDir = dir
                 store = GadgetStateStore(dir)
@@ -444,7 +446,9 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
     fun setWakeWordEnabled(enabled: Boolean) {
         if (enabled) pendingEndCalls.resumeListening()
         val stop = synchronized(callLock) {
-            _state.update { it.copy(wakeWordEnabled = enabled).clearEndWarning() }
+            _state.update {
+                it.copy(wakeWordEnabled = enabled, wakeTuning = false, wakeTest = null).clearEndWarning()
+            }
             if (enabled) {
                 wakeCalls.reset()
                 null
@@ -453,10 +457,41 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         if (stop != null) hangupCall(expectedCall = stop)
     }
 
-    fun setWakeSensitivity(next: WakeSensitivity) {
-        if (_state.value.wakeSensitivity == next) return
-        _state.update { it.copy(wakeSensitivity = next) }
-        capture.restartAudioLoop()
+    fun beginWakeTuning(): Boolean = synchronized(callLock) {
+        val state = _state.value
+        if (isCallActive || !state.wakeWordEnabled || state.effectiveStage != ScreenStage.STANDBY) {
+            return false
+        }
+        _state.update { it.copy(wakeTuning = true, wakeTest = null, wakeListeningActive = false) }
+        wakeCalls.reset()
+        true
+    }
+
+    fun startWakeTest(threshold: Int) {
+        val request = WakeTest(threshold)
+        synchronized(callLock) {
+            if (!_state.value.wakeTuning || _state.value.wakeTest?.running == true) return
+            _state.update { it.copy(wakeTest = request) }
+        }
+        // A stalled or unavailable microphone must not leave the screen waiting forever.
+        scope.launch {
+            delay(5000L)
+            _state.update { it.finishWakeTest(request, request.copy(running = false, failed = true)) }
+        }
+    }
+
+    fun endWakeTuning(threshold: Int? = null) {
+        synchronized(callLock) {
+            if (!_state.value.wakeTuning) return
+            if (threshold != null) {
+                appContext?.getSharedPreferences("wake", Context.MODE_PRIVATE)
+                    ?.edit()?.putInt("threshold", threshold)?.apply()
+            }
+            _state.update {
+                it.copy(wakeTuning = false, wakeTest = null, wakeThreshold = threshold ?: it.wakeThreshold)
+            }
+            wakeCalls.reset()
+        }
     }
 
     fun toggleNightDim() {
@@ -702,7 +737,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         val destination = threadId ?: chats?.threadId
         val callGen: Long
         synchronized(callLock) {
-            if (activeCallGen != 0L || closingCallJob?.isCompleted == false) {
+            if (_state.value.wakeTuning || activeCallGen != 0L || closingCallJob?.isCompleted == false) {
                 return false
             }
             if (SystemClock.elapsedRealtime() < _state.value.postHangupGuardUntilElapsedMs) {
