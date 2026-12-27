@@ -1,7 +1,6 @@
 package jp.nuits.echomuse.service
 
 import jp.nuits.muse.protocol.AvatarAssets
-import jp.nuits.muse.wakeword.WakeSensitivity
 
 enum class ScreenStage {
     SETUP,
@@ -46,7 +45,9 @@ data class EchoMuseUiState(
     val pairingRemainingSec: Int = 0,
     val pairingStatusText: String = "",
     val wakeWordEnabled: Boolean = true,
-    val wakeSensitivity: WakeSensitivity = WakeSensitivity.DEFAULT,
+    val wakeThreshold: Int = WakeTest.DEFAULT,
+    val wakeTuning: Boolean = false,
+    val wakeTest: WakeTest? = null,
     val wakeListeningActive: Boolean = false,
     val hardwareMicMuted: Boolean = false,
     val micRms: Int = 0,
