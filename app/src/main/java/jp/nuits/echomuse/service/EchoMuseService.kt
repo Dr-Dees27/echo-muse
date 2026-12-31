@@ -400,6 +400,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         val token = try { st.loadSdkToken() } catch (_: Exception) { null }
         val initialPairing = st.loadPairing()
         onBeforeAvatarReconcileForTest?.invoke()
+        if (baseDir != null) applyFixedAvatarIfPresent(baseDir)
         val (reconciledOwner, cachedAvatar) = if (baseDir != null) {
             AvatarSync.reconcileAndLoadCache(baseDir) {
                 st.loadPairing()?.pairingId ?: ""
@@ -1365,9 +1366,34 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
     }
 
     @Synchronized
+    // Local fixed avatar (AISC-2822): when avatar-fixed/manifest.json exists next to the
+    // avatar cache, it wins over the server-synced avatar and sync is skipped. This lets
+    // this device keep its own avatar while the account avatar changes elsewhere.
+    // Replace the files in avatar-fixed (via adb) to change it; delete the folder to resync.
+    private fun fixedAvatarDir(baseDir: File): File = File(baseDir, "avatar-fixed")
+
+    private fun hasFixedAvatar(baseDir: File): Boolean =
+        File(fixedAvatarDir(baseDir), "manifest.json").isFile
+
+    private fun applyFixedAvatarIfPresent(baseDir: File) {
+        val fixed = fixedAvatarDir(baseDir)
+        if (!File(fixed, "manifest.json").isFile) return
+        val cache = File(baseDir, "avatar")
+        cache.mkdirs()
+        val fixedNames = fixed.listFiles()?.filter { it.isFile }?.map { it.name }?.toSet() ?: return
+        cache.listFiles()?.forEach { if (it.isFile && it.name !in fixedNames) it.delete() }
+        fixed.listFiles()?.filter { it.isFile }?.forEach { src ->
+            val dst = File(cache, src.name)
+            if (!dst.isFile || dst.length() != src.length()) {
+                src.inputStream().use { input -> dst.outputStream().use { input.copyTo(it) } }
+            }
+        }
+    }
+
     private fun triggerAvatarSync(delayMs: Long = 0L) {
         val st = store ?: return
         val baseDir = storeDir ?: return
+        if (hasFixedAvatar(baseDir)) return
         if (appContext == null) return
         if (avatarSyncJob?.isActive == true) return
         avatarSyncJob = scope.launch {
