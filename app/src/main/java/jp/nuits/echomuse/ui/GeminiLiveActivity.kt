@@ -43,6 +43,7 @@ class GeminiLiveActivity : Activity() {
 
     private val main = Handler(Looper.getMainLooper())
     private lateinit var statusView: TextView
+    private lateinit var quotaView: TextView
     private lateinit var transcriptView: TextView
     private lateinit var toggleBtn: TextView
     private lateinit var waveView: WaveView
@@ -76,6 +77,11 @@ class GeminiLiveActivity : Activity() {
         }
 
         root.place(label("Gemini Live", 34, true), 0, 24, 960, 48)
+        quotaView = label("", 20).apply {
+            setTextColor(0xFF9AF4E3.toInt())
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        }
+        root.place(quotaView, 560, 28, 360, 40)
         statusView = label("待機中", 24)
         root.place(statusView, 0, 80, 960, 40)
         waveView = WaveView(this)
@@ -107,6 +113,7 @@ class GeminiLiveActivity : Activity() {
         root.place(backBtn, 40, 381, 110, 54)
 
         setContentView(root)
+        refreshQuota()
         if (BuildConfig.GEMINI_API_KEY.isEmpty()) {
             statusView.text = "APIキー未設定（local.properties の gemini.apiKey）"
             toggleBtn.isEnabled = false
@@ -135,6 +142,31 @@ class GeminiLiveActivity : Activity() {
 
     private fun setStatus(text: String) = main.post { statusView.text = text }
 
+    // 無料枠RPD 20回。リセットは太平洋時間の深夜0時（日本時間17時）。
+    // 端末で開始したセッション数からの概算で、他所での使用は含まない。
+    private fun usedToday(): Int {
+        val prefs = getSharedPreferences("gemini_live_usage", Context.MODE_PRIVATE)
+        val today = java.time.LocalDate.now(java.time.ZoneId.of("America/Los_Angeles")).toString()
+        val storedDate = prefs.getString("pt_date", null)
+        if (storedDate == today) return prefs.getInt("count", 0)
+        // 初回校正: 2026-12-31はAI Studio実測で5回使用済みだった
+        val seed = if (storedDate == null && today == "2026-12-31") 5 else 0
+        prefs.edit().putString("pt_date", today).putInt("count", seed).apply()
+        return seed
+    }
+
+    private fun refreshQuota() {
+        val remaining = (20 - usedToday()).coerceAtLeast(0)
+        main.post { quotaView.text = "今日あと約回（17時リセット）" }
+    }
+
+    private fun countSession() {
+        val prefs = getSharedPreferences("gemini_live_usage", Context.MODE_PRIVATE)
+        val used = usedToday() + 1
+        prefs.edit().putInt("count", used).apply()
+        refreshQuota()
+    }
+
     private fun start() {
         if (running) return
         running = true
@@ -150,6 +182,7 @@ class GeminiLiveActivity : Activity() {
             .build()
         ws = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                countSession()
                 val setup = JSONObject().put("setup", JSONObject()
                     .put("model", "models/gemini-live-1")
                     .put("generationConfig", JSONObject()
