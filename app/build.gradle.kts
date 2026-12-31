@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
 }
@@ -6,7 +8,7 @@ val museGadgetSdkVersion = "v0.5.0"
 
 // 自宅LANのアドレス等、公開したくない設定値は local.properties（gitignore済み）に置き、
 // BuildConfig 経由でアプリへ渡す。例: hems.baseUrl=http://192.168.x.x:5000
-val localProps = java.util.Properties()
+val localProps = Properties()
 val localPropsFile = rootProject.file("local.properties")
 if (localPropsFile.exists()) {
     localPropsFile.inputStream().use { localProps.load(it) }
