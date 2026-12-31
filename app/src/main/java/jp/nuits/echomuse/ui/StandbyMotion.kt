@@ -16,6 +16,7 @@ internal class StandbyMotion(
 ) {
     private var left = false
     private var held = false
+    private var heldSince = 0L
     private var nextWalk = 0L
     private var nextShift = 0L
     private var drift = 0
@@ -24,7 +25,12 @@ internal class StandbyMotion(
 
     fun touch(down: Boolean) {
         held = down
-        if (down) animator.pause() else animator.resume()
+        if (down) {
+            heldSince = SystemClock.elapsedRealtime()
+            animator.pause()
+        } else {
+            animator.resume()
+        }
     }
 
     fun stop() {
@@ -39,8 +45,14 @@ internal class StandbyMotion(
             stop()
             return
         }
-        if (held || animator.isStarted) return
+        // A touch DOWN whose UP was swallowed (e.g. screen locked mid-tap)
+        // would otherwise pause the walk forever with icons bunched up.
         val now = SystemClock.uptimeMillis()
+        if (held && SystemClock.elapsedRealtime() - heldSince > 10_000) {
+            held = false
+            animator.resume()
+        }
+        if (held || animator.isStarted) return
         if (nextWalk == 0L) {
             nextWalk = now + Random.nextLong(300_000, 600_001)
             nextShift = now + 30_000
@@ -58,7 +70,6 @@ internal class StandbyMotion(
 
     private fun start(night: Boolean) {
         left = !left
-        val order = if (left) icons else icons.reversed()
         animator.duration = if (night) 4200 else 3200
         animator.removeAllUpdateListeners()
         animator.addUpdateListener {
@@ -71,9 +82,9 @@ internal class StandbyMotion(
             portrait.move(-480 * x, 48 * lift + 12 * hop, 1 - .49f * lift, 3 * hop)
             clock.move(442 * x, -104 * lift, 1 - .48f * lift, -3 * hop)
             talk.move(442 * x, 35 * lift, 1 - .4f * lift, 0f)
-            order.forEachIndexed { i, icon ->
-                val u = ((t - .045f * i) / .91f).coerceIn(0f, 1f)
-                icon.move(442 * (if (left) u else 1 - u), -14 * lift + 5 * hop,
+            // Icons move together so their spacing never collapses into overlap.
+            icons.forEach { icon ->
+                icon.move(442 * x, -14 * lift + 5 * hop,
                     1 - .2f * lift, 6 * hop)
             }
         }
