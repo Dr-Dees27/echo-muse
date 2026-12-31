@@ -14,6 +14,8 @@ if (localPropsFile.exists()) {
     localPropsFile.inputStream().use { localProps.load(it) }
 }
 val hemsBaseUrl = localProps.getProperty("hems.baseUrl") ?: "http://192.168.1.1:5000"
+// Gemini Live試作用。無料枠のキーだけを入れる（課金プロジェクトのキーは入れない）
+val geminiApiKey = localProps.getProperty("gemini.apiKey") ?: ""
 
 android {
     namespace = "jp.nuits.echomuse"
@@ -27,6 +29,7 @@ android {
         versionName = "0.1.0"
         buildConfigField("String", "MUSE_GADGET_SDK_VERSION", "\"$museGadgetSdkVersion\"")
         buildConfigField("String", "HEMS_BASE_URL", "\"$hemsBaseUrl\"")
+        buildConfigField("String", "GEMINI_API_KEY", "\"$geminiApiKey\"")
     }
 
     buildFeatures {
@@ -57,6 +60,7 @@ android {
 dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.github.nuitsjp.muse-gadget-android:media-rtc:$museGadgetSdkVersion")
     implementation("com.github.nuitsjp.muse-gadget-android:wakeword:$museGadgetSdkVersion")
 

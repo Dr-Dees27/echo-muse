@@ -655,7 +655,7 @@ class MainActivity : Activity() {
             micState = label("", 17, true).apply { setPadding(12, 0, 0, 0) }
             addView(micState)
         }
-        panel.place(brand, 40, 28, 164, 54)
+        panel.place(brand, 40, 28, 250, 54)
         standbyNightBtn = roundButton(R.drawable.ic_moon, getString(R.string.cd_night_mode)) { EchoMuseRuntime.toggleNightDim() }
         panel.place(standbyNightBtn, 324, 28, 54, 54)
         val powerBtn = roundButton(R.drawable.ic_power, getString(R.string.cd_screen_off)) {
@@ -679,14 +679,14 @@ class MainActivity : Activity() {
         val hemsBtn = roundButton(R.drawable.ic_hems, "HEMSを表示") {
             startActivity(Intent(this@MainActivity, HemsActivity::class.java))
         }
-        panel.place(hemsBtn, 210, 28, 54, 54)
+        panel.place(hemsBtn, 354, 382, 54, 54)
         val cameraBtn = roundButton(R.drawable.ic_camera, "玄関カメラを表示") {
             startActivity(
                 Intent(this@MainActivity, HemsActivity::class.java)
                     .putExtra(HemsActivity.EXTRA_CAMERA, true)
             )
         }
-        panel.place(cameraBtn, 267, 28, 54, 54)
+        panel.place(cameraBtn, 416, 382, 54, 54)
         val clock = FrameLayout(context).apply {
             clockTextView = label("", 144).apply {
                 typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
@@ -735,8 +735,12 @@ class MainActivity : Activity() {
             maxLines = 1
             setOnClickListener { standbyPrimaryCard.performClick() }
         }
-        panel.place(talk, 40, 372, 438, 74)
-        walk = StandbyMotion(panel, lake, shade, portrait, clock, talk, listOf(gear, standbyNightBtn, brand, hemsBtn, cameraBtn, powerBtn))
+        panel.place(talk, 40, 372, 240, 74)
+        val geminiBtn = roundButton(R.drawable.ic_gemini, "Geminiと音声会話") {
+            startActivity(Intent(this@MainActivity, GeminiLiveActivity::class.java))
+        }
+        panel.place(geminiBtn, 292, 382, 54, 54)
+        walk = StandbyMotion(panel, lake, shade, portrait, clock, talk, listOf(gear, standbyNightBtn, brand, geminiBtn, hemsBtn, cameraBtn, powerBtn))
     }
 
     private fun buildCallLayout() = FrameLayout(this).apply {
@@ -1421,7 +1425,7 @@ class MainActivity : Activity() {
         }
         if (talk.text != action) {
             talk.text = action
-            val inset = if (blocked || st.errorSeverity != ErrorSeverity.NONE) 16 else 96
+            val inset = if (blocked || st.errorSeverity != ErrorSeverity.NONE) 16 else 20
             talk.setPadding(inset, 0, inset, 0)
             talk.background = roundedBg(if (blocked) 0x20FFFFFF else mint, 37f)
             talk.setTextColor(if (blocked) Color.WHITE else ink)
