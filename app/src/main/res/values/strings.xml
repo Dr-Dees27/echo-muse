@@ -199,4 +199,9 @@
     <string name="setup_step3_start">Start Smart Display ▶</string>
     <string name="setup_step3_help_title">How to use</string>
     <string name="setup_step3_help_body">• Say \"Hey Muse\" or tap \"Tap to talk\" on the standby screen to start a live voice conversation.\n• Say \"Goodbye\" or tap \"End\" at the bottom right to return to the clock.</string>
+    <string name="cd_screen_off">Turn screen off</string>
+    <string name="screen_off_a11y_label">Echo Muse screen off</string>
+    <string name="screen_off_a11y_description">Lets the power button on the standby screen lock the display. It does not read screen content.</string>
+    <string name="screen_off_enable_hint">Enable \"Echo Muse screen off\" in Accessibility settings to use the power button.</string>
+    <string name="screen_off_failed">Could not turn the screen off.</string>
 </resources>

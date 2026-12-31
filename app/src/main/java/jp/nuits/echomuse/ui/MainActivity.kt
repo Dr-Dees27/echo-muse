@@ -2,6 +2,7 @@ package jp.nuits.echomuse.ui
 
 import android.Manifest
 import jp.nuits.echomuse.R
+import jp.nuits.echomuse.service.ScreenOffAccessibilityService
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.KeyguardManager
@@ -654,9 +655,21 @@ class MainActivity : Activity() {
             micState = label("", 17, true).apply { setPadding(12, 0, 0, 0) }
             addView(micState)
         }
-        panel.place(brand, 40, 28, 224, 54)
+        panel.place(brand, 40, 28, 164, 54)
         standbyNightBtn = roundButton(R.drawable.ic_moon, getString(R.string.cd_night_mode)) { EchoMuseRuntime.toggleNightDim() }
-        panel.place(standbyNightBtn, 381, 28, 54, 54)
+        panel.place(standbyNightBtn, 324, 28, 54, 54)
+        val powerBtn = roundButton(R.drawable.ic_power, getString(R.string.cd_screen_off)) {
+            when {
+                ScreenOffAccessibilityService.lockScreen() -> Unit
+                ScreenOffAccessibilityService.isConnected() ->
+                    Toast.makeText(this@MainActivity, R.string.screen_off_failed, Toast.LENGTH_LONG).show()
+                else -> {
+                    Toast.makeText(this@MainActivity, R.string.screen_off_enable_hint, Toast.LENGTH_LONG).show()
+                    runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                }
+            }
+        }
+        panel.place(powerBtn, 381, 28, 54, 54)
         val gear = roundButton(R.drawable.ic_gear, getString(R.string.cd_settings)) {
             walk.stop()
             renderSettings(EchoMuseRuntime.state.value)
@@ -666,14 +679,14 @@ class MainActivity : Activity() {
         val hemsBtn = roundButton(R.drawable.ic_hems, "HEMSを表示") {
             startActivity(Intent(this@MainActivity, HemsActivity::class.java))
         }
-        panel.place(hemsBtn, 267, 28, 54, 54)
+        panel.place(hemsBtn, 210, 28, 54, 54)
         val cameraBtn = roundButton(R.drawable.ic_camera, "玄関カメラを表示") {
             startActivity(
                 Intent(this@MainActivity, HemsActivity::class.java)
                     .putExtra(HemsActivity.EXTRA_CAMERA, true)
             )
         }
-        panel.place(cameraBtn, 324, 28, 54, 54)
+        panel.place(cameraBtn, 267, 28, 54, 54)
         val clock = FrameLayout(context).apply {
             clockTextView = label("", 144).apply {
                 typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
@@ -723,7 +736,7 @@ class MainActivity : Activity() {
             setOnClickListener { standbyPrimaryCard.performClick() }
         }
         panel.place(talk, 40, 372, 438, 74)
-        walk = StandbyMotion(panel, lake, shade, portrait, clock, talk, listOf(gear, standbyNightBtn, brand, hemsBtn, cameraBtn))
+        walk = StandbyMotion(panel, lake, shade, portrait, clock, talk, listOf(gear, standbyNightBtn, brand, hemsBtn, cameraBtn, powerBtn))
     }
 
     private fun buildCallLayout() = FrameLayout(this).apply {

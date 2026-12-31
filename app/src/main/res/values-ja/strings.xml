@@ -198,4 +198,9 @@
     <string name="setup_step3_start">スマートディスプレイを開始 ▶</string>
     <string name="setup_step3_help_title">使い方</string>
     <string name="setup_step3_help_body">・「Hey Muse」と話しかけるか、待機画面の「タップして話す」を押すとリアルタイム音声対話が始まります。\n・「さようなら」と言うか右下の「終了」を押すと待機時計に戻ります。</string>
+    <string name="cd_screen_off">画面を消す</string>
+    <string name="screen_off_a11y_label">Echo Muse 画面オフ</string>
+    <string name="screen_off_a11y_description">待機画面の電源ボタンで画面をロックできるようにします。画面の内容は読み取りません。</string>
+    <string name="screen_off_enable_hint">電源ボタンを使うには、ユーザー補助設定で「Echo Muse 画面オフ」を有効にしてください。</string>
+    <string name="screen_off_failed">画面を消せませんでした。</string>
 </resources>
