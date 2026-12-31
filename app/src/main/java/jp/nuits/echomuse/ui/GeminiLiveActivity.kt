@@ -157,7 +157,7 @@ class GeminiLiveActivity : Activity() {
 
     private fun refreshQuota() {
         val remaining = (20 - usedToday()).coerceAtLeast(0)
-        main.post { quotaView.text = "今日あと約回（17時リセット）" }
+        main.post { quotaView.text = "今日あと約" + remaining + "回（17時リセット）" }
     }
 
     private fun countSession() {
