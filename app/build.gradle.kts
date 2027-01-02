@@ -16,6 +16,10 @@ if (localPropsFile.exists()) {
 val hemsBaseUrl = localProps.getProperty("hems.baseUrl") ?: "http://192.168.1.1:5000"
 // Gemini Live試作用。無料枠のキーだけを入れる（課金プロジェクトのキーは入れない）
 val geminiApiKey = localProps.getProperty("gemini.apiKey") ?: ""
+// REGZAテレビ操作用。PIN登録で発行された認証情報を local.properties に置く
+val regzaHost = localProps.getProperty("regza.host") ?: ""
+val regzaUsername = localProps.getProperty("regza.username") ?: ""
+val regzaPassword = localProps.getProperty("regza.password") ?: ""
 
 android {
     namespace = "jp.nuits.echomuse"
@@ -30,6 +34,9 @@ android {
         buildConfigField("String", "MUSE_GADGET_SDK_VERSION", "\"$museGadgetSdkVersion\"")
         buildConfigField("String", "HEMS_BASE_URL", "\"$hemsBaseUrl\"")
         buildConfigField("String", "GEMINI_API_KEY", "\"$geminiApiKey\"")
+        buildConfigField("String", "REGZA_HOST", "\"$regzaHost\"")
+        buildConfigField("String", "REGZA_USERNAME", "\"$regzaUsername\"")
+        buildConfigField("String", "REGZA_PASSWORD", "\"$regzaPassword\"")
     }
 
     buildFeatures {

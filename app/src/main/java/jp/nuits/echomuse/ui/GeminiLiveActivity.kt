@@ -23,6 +23,7 @@ import android.view.Gravity
 import android.widget.FrameLayout
 import android.widget.TextView
 import jp.nuits.echomuse.BuildConfig
+import okhttp3.Authenticator
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -31,6 +32,7 @@ import okhttp3.WebSocketListener
 import okio.ByteString
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
@@ -183,7 +185,7 @@ class GeminiLiveActivity : Activity() {
         ws = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 countSession()
-                val setup = JSONObject().put("setup", JSONObject()
+                val setupBody = JSONObject()
                     .put("model", "models/gemini-live-1")
                     .put("generationConfig", JSONObject()
                         .put("responseModalities", JSONArray().put("AUDIO")))
@@ -192,7 +194,39 @@ class GeminiLiveActivity : Activity() {
                     .put("systemInstruction", JSONObject().put("parts", JSONArray().put(
                         JSONObject().put("text",
                             "あなたは家庭用スマートディスプレイの音声アシスタントです。" +
-                            "日本語で、短く自然に答えてください。")))))
+                            "日本語で、短く自然に答えてください。" +
+                            "テレビの電源・音量・チャンネルの操作を頼まれたら、" +
+                            "control_tv ツールを使って実際に操作し、結果を短く伝えてください。"))))
+                if (BuildConfig.REGZA_PASSWORD.isNotEmpty()) {
+                    setupBody.put("tools", JSONArray().put(JSONObject()
+                        .put("functionDeclarations", JSONArray().put(JSONObject()
+                            .put("name", "control_tv")
+                            .put("description",
+                                "自宅のREGZAテレビを操作する。電源のオン/オフ、音量の上げ下げ、" +
+                                "消音、チャンネルの上下・番号指定ができる。")
+                            .put("parameters", JSONObject()
+                                .put("type", "OBJECT")
+                                .put("properties", JSONObject()
+                                    .put("action", JSONObject()
+                                        .put("type", "STRING")
+                                        .put("enum", JSONArray()
+                                            .put("power_on").put("power_off")
+                                            .put("volume_up").put("volume_down")
+                                            .put("mute")
+                                            .put("channel_up").put("channel_down")
+                                            .put("set_channel"))
+                                        .put("description", "実行する操作"))
+                                    .put("steps", JSONObject()
+                                        .put("type", "INTEGER")
+                                        .put("description",
+                                            "音量・チャンネル操作の回数（既定1、最大10）"))
+                                    .put("channel", JSONObject()
+                                        .put("type", "INTEGER")
+                                        .put("description",
+                                            "set_channel のときのチャンネル番号（1〜12）")))
+                                .put("required", JSONArray().put("action")))))))
+                }
+                val setup = JSONObject().put("setup", setupBody)
                 webSocket.send(setup.toString())
             }
 
@@ -236,6 +270,11 @@ class GeminiLiveActivity : Activity() {
             startAudio()
             return
         }
+        val toolCall = msg.optJSONObject("toolCall")
+        if (toolCall != null) {
+            handleToolCall(toolCall)
+            return
+        }
         val sc = msg.optJSONObject("serverContent") ?: return
         if (sc.optBoolean("interrupted")) {
             track?.let { it.pause(); it.flush(); it.play() }
@@ -254,6 +293,105 @@ class GeminiLiveActivity : Activity() {
         }
         val outText = sc.optJSONObject("outputTranscription")?.optString("text").orEmpty()
         if (outText.isNotEmpty()) appendTranscript(outText)
+    }
+
+
+    // ---- REGZAテレビ操作（Apps Connect、Digest認証） ----
+    private val tvKeys = mapOf(
+        "power_on" to "40BF7E", "power_off" to "40BF7F",
+        "volume_up" to "40BF1A", "volume_down" to "40BF1E",
+        "mute" to "40BF10",
+        "channel_up" to "40BF1B", "channel_down" to "40BF1F",
+    )
+
+    private fun md5(text: String): String =
+        MessageDigest.getInstance("MD5").digest(text.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+
+    private val tvClient = OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(5, TimeUnit.SECONDS)
+        .authenticator(Authenticator { _, response ->
+            if (response.priorResponse != null) return@Authenticator null
+            val challenge = response.header("WWW-Authenticate") ?: return@Authenticator null
+            fun field(name: String) =
+                Regex("$name=\"([^\"]*)\"").find(challenge)?.groupValues?.get(1) ?: ""
+            val realm = field("realm")
+            val nonce = field("nonce")
+            val qop = field("qop")
+            val uri = response.request.url.encodedPath +
+                (response.request.url.encodedQuery?.let { "?$it" } ?: "")
+            val user = BuildConfig.REGZA_USERNAME
+            val ha1 = md5("$user:$realm:${BuildConfig.REGZA_PASSWORD}")
+            val ha2 = md5("GET:$uri")
+            val nc = "00000001"
+            val cnonce = md5(System.nanoTime().toString()).take(16)
+            val digest = if (qop.isNotEmpty())
+                md5("$ha1:$nonce:$nc:$cnonce:$qop:$ha2")
+            else md5("$ha1:$nonce:$ha2")
+            val header = buildString {
+                append("Digest username=\"$user\", realm=\"$realm\", nonce=\"$nonce\"")
+                append(", uri=\"$uri\", response=\"$digest\"")
+                if (qop.isNotEmpty()) append(", qop=$qop, nc=$nc, cnonce=\"$cnonce\"")
+            }
+            response.request.newBuilder().header("Authorization", header).build()
+        })
+        .build()
+
+    private fun sendTvKey(code: String): Boolean {
+        if (BuildConfig.REGZA_HOST.isEmpty()) return false
+        val request = Request.Builder()
+            .url("http://${BuildConfig.REGZA_HOST}/remote/remote.htm?key=$code")
+            .build()
+        return runCatching {
+            tvClient.newCall(request).execute().use { resp ->
+                resp.isSuccessful && resp.body?.string()?.trim() == "0"
+            }
+        }.getOrDefault(false)
+    }
+
+    private fun handleToolCall(toolCall: JSONObject) {
+        val calls = toolCall.optJSONArray("functionCalls") ?: return
+        thread(name = "gemini-tv-tool") {
+            val responses = JSONArray()
+            for (i in 0 until calls.length()) {
+                val call = calls.optJSONObject(i) ?: continue
+                val name = call.optString("name")
+                val args = call.optJSONObject("args") ?: JSONObject()
+                val result = if (name == "control_tv") {
+                    val action = args.optString("action")
+                    val steps = args.optInt("steps", 1).coerceIn(1, 10)
+                    val code = when (action) {
+                        "set_channel" -> {
+                            val ch = args.optInt("channel", 0)
+                            if (ch in 1..12) "40BF%02X".format(ch) else null
+                        }
+                        else -> tvKeys[action]
+                    }
+                    if (code == null) {
+                        "不明な操作です"
+                    } else {
+                        var ok = true
+                        val repeat = if (action == "set_channel" ||
+                            action.startsWith("power") || action == "mute") 1 else steps
+                        for (r in 0 until repeat) {
+                            ok = sendTvKey(code) && ok
+                            if (r + 1 < repeat) Thread.sleep(250)
+                        }
+                        setStatus(if (ok) "テレビを操作しました" else "テレビ操作に失敗しました")
+                        if (ok) "成功" else "失敗（テレビに届きませんでした）"
+                    }
+                } else {
+                    "不明なツールです"
+                }
+                responses.put(JSONObject()
+                    .put("id", call.optString("id"))
+                    .put("name", name)
+                    .put("response", JSONObject().put("result", result)))
+            }
+            ws?.send(JSONObject().put("toolResponse", JSONObject()
+                .put("functionResponses", responses)).toString())
+        }
     }
 
     private fun appendTranscript(text: String) {
