@@ -687,6 +687,10 @@ class MainActivity : Activity() {
             )
         }
         panel.place(cameraBtn, 416, 382, 54, 54)
+        val tvBtn = roundButton(R.drawable.ic_tv, "テレビリモコン") {
+            startActivity(Intent(this@MainActivity, TvRemoteActivity::class.java))
+        }
+        panel.place(tvBtn, 478, 382, 54, 54)
         val clock = FrameLayout(context).apply {
             clockTextView = label("", 144).apply {
                 typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
@@ -706,6 +710,7 @@ class MainActivity : Activity() {
             background = roundedBg(0x17FFFFFF, 224f)
         }
         panel.place(portrait, 496, 16, 448, 448)
+        tvBtn.bringToFront()
         val rim = View(context).apply { background = roundedBg(0x75FFFFFF, 214f) }
         portrait.place(rim, 10, 10, 428, 428)
         standbyPrimaryCard = object : FrameLayout(context) {
@@ -740,7 +745,7 @@ class MainActivity : Activity() {
             startActivity(Intent(this@MainActivity, GeminiLiveActivity::class.java))
         }
         panel.place(geminiBtn, 292, 382, 54, 54)
-        walk = StandbyMotion(panel, lake, shade, portrait, clock, talk, listOf(gear, standbyNightBtn, brand, geminiBtn, hemsBtn, cameraBtn, powerBtn))
+        walk = StandbyMotion(panel, lake, shade, portrait, clock, talk, listOf(gear, standbyNightBtn, brand, geminiBtn, hemsBtn, cameraBtn, tvBtn, powerBtn))
     }
 
     private fun buildCallLayout() = FrameLayout(this).apply {
